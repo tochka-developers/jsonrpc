@@ -12,13 +12,86 @@ use Tochka\JsonRpc\Router\Route;
 use Tochka\JsonRpc\Router\RouteParser;
 use Tochka\JsonRpc\Support\JsonRpcRequest;
 use Tochka\JsonRpc\Tests\Router\Examples\ParamsTestController;
+use Tochka\JsonRpc\Tests\TestParams\CollectionItem;
 use Tochka\JsonRpc\Tests\TestParams\MappedRequestObject;
 use Tochka\JsonRpc\Tests\TestParams\RequestChildObject;
 use Tochka\JsonRpc\Tests\TestParams\RequestObject;
+use Tochka\JsonRpc\Tests\TestParams\TestEnumString;
 
 #[CoversClass(ParamsResolver::class)]
 class ParamsResolverTest extends TestCase
 {
+    /**
+     * Verify JSON objects become typed items, including nested lists and custom mappings.
+     */
+    public function testCollection(): void
+    {
+        $item = (object)['name' => 'first', 'status' => 'open', 'children' => [(object)['bool' => true]]];
+        $params = (object)[
+            'items' => [$item, (object)['name' => 'second']],
+            'mapped' => ['key' => $item],
+            'optional' => [$item],
+            'labels' => ['value'],
+            'raw' => [$item],
+        ];
+        $request = $this->resolve('collection', $this->makeRequest($params))['request'];
+
+        $this->assertContainsOnlyInstancesOf(CollectionItem::class, $request->items);
+        $this->assertSame(['first', 'second'], array_column($request->items, 'name'));
+        $this->assertSame(TestEnumString::Open, $request->items[0]->status);
+        $this->assertNull($request->items[1]->status);
+        $this->assertInstanceOf(RequestChildObject::class, $request->items[0]->children[0]);
+        $this->assertTrue($request->items[0]->children[0]->bool);
+        $this->assertSame($item, $request->mapped['key']->input);
+        $this->assertInstanceOf(CollectionItem::class, $request->optional[0]);
+        $this->assertSame($params->labels, $request->labels);
+        $this->assertSame($params->raw, $request->raw);
+    }
+
+    /**
+     * Verify empty lists, defaults and explicit null remain distinct.
+     */
+    public function testEmptyCollection(): void
+    {
+        $request = $this->resolve('collection', $this->makeRequest(['items' => []]))['request'];
+        $this->assertSame([], $request->items);
+        $this->assertSame([], $request->optional);
+        $request = $this->resolve('collection', $this->makeRequest(['items' => [], 'optional' => null]))['request'];
+        $this->assertNull($request->optional);
+    }
+
+    /**
+     * Verify invalid items report their exact index and property.
+     */
+    #[DataProvider('providerInvalidCollections')]
+    public function testInvalidCollection(mixed $items, string $field): void
+    {
+        try {
+            $this->resolve('collection', $this->makeRequest(['items' => $items]));
+            $this->fail('Expected invalid parameters.');
+        } catch (JsonRpcInvalidParametersException $exception) {
+            $this->assertSame(JsonRpcInvalidParametersException::CODE_INVALID_PARAMETERS, $exception->getCode());
+            $this->assertSame($field, $exception->getErrors()[0]->fieldName);
+        }
+    }
+
+    /**
+     * @return array<string, array{0: mixed, 1: string}>
+     */
+    public static function providerInvalidCollections(): array
+    {
+        return [
+            'container' => [false, 'items'],
+            'scalar' => [[false], 'items.0'],
+            'null' => [[null], 'items.0'],
+            'required' => [[(object)['name' => 'first'], (object)[]], 'items.1.name'],
+            'nested' => [
+                [(object)['name' => 'a', 'children' => [(object)['bool' => 1]]]],
+                'items.0.children.0.bool',
+            ],
+        ];
+    }
+
     /**
      * Verify root params populate the DTO alongside an injected request.
      */

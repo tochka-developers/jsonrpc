@@ -10,6 +10,8 @@ use Tochka\JsonRpc\Router\RouteParam;
 use Tochka\JsonRpc\Router\RouteParser;
 use Tochka\JsonRpc\Router\RouteValidation;
 use Tochka\JsonRpc\Tests\Router\Examples\ParserValidationController;
+use Tochka\JsonRpc\Tests\Router\Examples\ParamsTestController;
+use Tochka\JsonRpc\Tests\TestParams\CollectionItem;
 
 class RouterParserValidationTest extends TestCase
 {
@@ -26,6 +28,20 @@ class RouterParserValidationTest extends TestCase
         return $parser->fillRoute($reflectionMethod);
     }
     
+    /**
+     * @throws \Exception
+     */
+    public function testCollectionRules(): void
+    {
+        $route = unserialize(serialize($this->makeRoute(ParamsTestController::class, 'collection')));
+        $this->assertSame([
+            'items.*.name' => 'required|string',
+            'optional.*.name' => 'required|string',
+        ], $route->getValidation()->rules);
+        $items = $route->getParams()['request']->params['items'];
+        $this->assertSame(CollectionItem::class, $items->itemParam->className);
+    }
+
     public static function providerValidationParser(): array
     {
         return [

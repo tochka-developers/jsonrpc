@@ -131,7 +131,10 @@ class ParamsResolver
     }
     
     /**
+     * @throws JsonRpcException
      * @throws JsonRpcInvalidParameterException
+     * @throws JsonRpcInvalidParametersException
+     * @throws \ReflectionException
      */
     protected function resolvePrimitive(RouteParam $param, mixed $rawValue): mixed
     {
@@ -145,7 +148,34 @@ class ParamsResolver
         
         self::typePassOrThrow($param, $rawValue);
         
+        if (isset($param->itemParam)) {
+            return $this->resolveItems($param->name, $param->itemParam, $rawValue);
+        }
+        
         return $rawValue;
+    }
+    
+    /**
+     * @throws JsonRpcException
+     * @throws JsonRpcInvalidParametersException
+     * @throws \ReflectionException
+     */
+    protected function resolveItems(string $name, RouteParam $item, array $values): array
+    {
+        $result = [];
+        foreach ($values as $key => $value) {
+            try {
+                $result[$key] = $this->resolveObject($item, $value);
+            } catch (JsonRpcInvalidParametersException $exception) {
+                foreach ($exception->getErrors() as $error) {
+                    $suffix = $error->fieldName === '*' ? '' : '.' . $error->fieldName;
+                    $error->fieldName = $name . '.' . $key . $suffix;
+                }
+                throw new JsonRpcInvalidParametersException($exception->getErrors());
+            }
+        }
+        
+        return $result;
     }
     
     /**

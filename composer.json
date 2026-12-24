@@ -21,7 +21,8 @@
         "illuminate/pipeline": "^11.0|^12.0|^13.0",
         "illuminate/console": "^11.0|^12.0|^13.0",
         "psr/simple-cache": "^2.0|^3.0",
-        "illuminate/validation": "^11.0|^12.0|^13.0"
+        "illuminate/validation": "^11.0|^12.0|^13.0",
+        "phpdocumentor/reflection-docblock": "^6.0"
     },
     "require-dev": {
         "roave/security-advisories": "dev-latest",

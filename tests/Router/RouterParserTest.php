@@ -12,6 +12,7 @@ use Tochka\JsonRpc\Router\PropType;
 use Tochka\JsonRpc\Router\Route;
 use Tochka\JsonRpc\Router\RouteParam;
 use Tochka\JsonRpc\Router\RouteParser;
+use Tochka\JsonRpc\Tests\Router\Examples\ParamsTestController;
 use Tochka\JsonRpc\Tests\Router\Examples\ParserTestController;
 use Tochka\JsonRpc\Tests\TestParams\ApiParamsObject;
 use Tochka\JsonRpc\Tests\TestParams\NestedObject;
@@ -36,6 +37,16 @@ class RouterParserTest extends TestCase
         return $parser->fillRoute($reflectionMethod);
     }
     
+    /**
+     * @throws \Exception
+     */
+    public function testRecursiveCollection(): void
+    {
+        $this->expectException(JsonPrcRouterException::class);
+        $this->expectExceptionMessage('Циклическая ссылка');
+        $this->makeRoute(ParamsTestController::class, 'recursiveCollection');
+    }
+
     /**
      * @throws \Exception
      */
