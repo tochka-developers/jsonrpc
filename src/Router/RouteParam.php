@@ -13,6 +13,7 @@ class RouteParam
         public bool $isOptional = false,
         /** @var RouteParam[] $params */
         public array $params = [],
+        public RouteParam|null $itemParam = null,
     ) {
         if ($this->isNullable && !\in_array('null', $this->allowedTypes)) {
             $this->allowedTypes[] = 'null';

@@ -312,6 +312,32 @@ class AllParamsRequestObject {
 ```
 
 ### Дополнительные возможности для RequestObject и Object
+#### Массивы DTO
+
+Укажите тип элементов публичного свойства в PHPDoc. Каждый JSON-объект в массиве
+`items` преобразуется в `ItemDTO` до вызова контроллера.
+
+```php
+final class CollectionRequest
+{
+    /** @var array<int, ItemDTO> */
+    public array $items;
+}
+
+final class ItemDTO
+{
+    public string $name;
+    public ?string $description = null;
+}
+```
+
+Также поддерживаются `ItemDTO[]`, `array<ItemDTO>`, `array<string, ItemDTO>` и `list<ItemDTO>`.
+Ключи массива сохраняются. Без указания класса элементов массив передаётся без преобразования.
+Правила валидации для свойства `name` применяются по пути `items.*.name`.
+
+При построении маршрутов PHPDoc должен быть доступен через Reflection (`opcache.save_comments=1`).
+После изменения аннотаций пересоберите кеш маршрутов, если он используется.
+
 #### WithValidation
 Объекту можно добавить трейт WithValidation, если переопределить методы то можно настроить валидациия для 
 данного объекта.

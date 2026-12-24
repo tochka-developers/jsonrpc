@@ -12,11 +12,15 @@ class RouteParser
 {
     protected Route $route;
     protected RouteValidation $validation;
+    protected ArrayItemTypeResolver $arrayItemTypeResolver;
     protected array $path = [];
+    /** @var array<class-string, true> */
+    protected array $activeClasses = [];
     
     public function __construct(Route $route)
     {
         $this->route = $route;
+        $this->arrayItemTypeResolver = new ArrayItemTypeResolver();
         $this->validation = new RouteValidation();
     }
     
@@ -55,6 +59,10 @@ class RouteParser
     {
         /** @var RouteParam[] $result */
         $result = [];
+        if (isset($this->activeClasses[$class->getName()])) {
+            throw new JsonPrcRouterException('Циклическая ссылка в параметрах ' . $class->getName());
+        }
+        $this->activeClasses[$class->getName()] = true;
         $this->addValidationFromTrait($class);
         
         
@@ -90,9 +98,19 @@ class RouteParser
                     $types,
                     $prop->hasDefaultValue()
                 );
+
+                if ($types->getName() === 'array') {
+                    $itemClass = $this->arrayItemTypeResolver->resolve($prop);
+                    if ($itemClass !== null) {
+                        $this->pathAdd($prop->getName());
+                        $result[$prop->getName()]->itemParam = $this->paramTypeObject('*', $itemClass);
+                        $this->pathRm();
+                    }
+                }
             }
         }
         
+        unset($this->activeClasses[$class->getName()]);
         return $result;
     }
     
@@ -354,16 +372,30 @@ class RouteParser
             );
         }
         
+        return $this->paramTypeObject($name, $type->getName(), $type->allowsNull(), $isOptional);
+    }
+
+    /**
+     * @param class-string $className
+     * @throws JsonPrcRouterException
+     * @throws \ReflectionException
+     */
+    protected function paramTypeObject(
+        string $name,
+        string $className,
+        bool $isNullable = false,
+        bool $isOptional = false
+    ): RouteParam {
         $this->pathAdd($name);
         
         $param = new RouteParam(
             name:         $name,
             propType:     PropType::Object,
             allowedTypes: ['object'],
-            isNullable:   $type->allowsNull(),
-            className:    $type->getName(),
+            isNullable:   $isNullable,
+            className:    $className,
             isOptional:   $isOptional,
-            params:       $this->parseClassProperties(new \ReflectionClass($type->getName())),
+            params:       $this->parseClassProperties(new \ReflectionClass($className)),
         );
         
         $this->pathRm();
