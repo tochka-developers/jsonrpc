@@ -60,7 +60,7 @@ class RouteParser
         /** @var RouteParam[] $result */
         $result = [];
         if (isset($this->activeClasses[$class->getName()])) {
-            throw new JsonPrcRouterException('Циклическая ссылка в параметрах ' . $class->getName());
+            throw new JsonPrcRouterException('Circular reference in parameters of ' . $class->getName());
         }
         $this->activeClasses[$class->getName()] = true;
         $this->addValidationFromTrait($class);
@@ -74,6 +74,7 @@ class RouteParser
             
             $apiValidation = $prop->getAttributes(ApiValidation::class)[0] ?? null;
             $types = $prop->getType();
+            $itemClass = $this->arrayItemTypeResolver->resolve($prop);
             
             if ($types instanceof \ReflectionIntersectionType) {
                 throw new JsonPrcRouterException('Not supported ReflectionIntersectionType for property');
@@ -99,13 +100,10 @@ class RouteParser
                     $prop->hasDefaultValue()
                 );
 
-                if ($types->getName() === 'array') {
-                    $itemClass = $this->arrayItemTypeResolver->resolve($prop);
-                    if ($itemClass !== null) {
-                        $this->pathAdd($prop->getName());
-                        $result[$prop->getName()]->itemParam = $this->paramTypeObject('*', $itemClass);
-                        $this->pathRm();
-                    }
+                if ($itemClass !== null) {
+                    $this->pathAdd($prop->getName());
+                    $result[$prop->getName()]->itemParam = $this->paramTypeObject('*', $itemClass);
+                    $this->pathRm();
                 }
             }
         }

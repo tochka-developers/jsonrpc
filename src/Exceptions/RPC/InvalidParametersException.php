@@ -13,7 +13,7 @@ class InvalidParametersException extends JsonRpcException
      * @param MessageBag      $messageBag
      * @param \Exception|null $previous
      */
-    public function __construct(MessageBag $messageBag, \Exception $previous = null)
+    public function __construct(MessageBag $messageBag, ?\Exception $previous = null)
     {
         $error = [];
 

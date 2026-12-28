@@ -43,7 +43,7 @@ class RouterParserTest extends TestCase
     public function testRecursiveCollection(): void
     {
         $this->expectException(JsonPrcRouterException::class);
-        $this->expectExceptionMessage('Циклическая ссылка');
+        $this->expectExceptionMessage('Circular reference');
         $this->makeRoute(ParamsTestController::class, 'recursiveCollection');
     }
 

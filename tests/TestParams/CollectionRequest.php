@@ -2,21 +2,22 @@
 
 namespace Tochka\JsonRpc\Tests\TestParams;
 
-use Tochka\JsonRpc\Tests\TestParams\CollectionItem as Entry;
+use Tochka\JsonRpc\Attributes\ArrayOf;
 
 class CollectionRequest
 {
-    /** @var array<int, Entry> */
+    #[ArrayOf(item: CollectionItem::class)]
     public array $items;
 
-    /** @var array<string, MappedRequestObject> */
+    #[ArrayOf(item: MappedRequestObject::class)]
     public array $mapped = [];
 
-    /** @var Entry[]|null */
+    #[ArrayOf(item: CollectionItem::class)]
     public ?array $optional = [];
 
     /** @var array<string> */
     public array $labels = [];
 
+    /** @var CollectionItem[] */
     public array $raw = [];
 }

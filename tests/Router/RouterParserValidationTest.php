@@ -2,15 +2,23 @@
 
 namespace Tochka\JsonRpc\Tests\Router;
 
+use Illuminate\Support\Facades\Validator;
+use Illuminate\Translation\ArrayLoader;
+use Illuminate\Translation\Translator;
+use Illuminate\Validation\Factory;
 use PHPUnit\Framework\Attributes\DataProvider;
 use PHPUnit\Framework\TestCase;
 use ReflectionClass;
+use Tochka\JsonRpc\Exceptions\RPC\InvalidParametersException;
+use Tochka\JsonRpc\Middleware\RequestParamsValidation;
 use Tochka\JsonRpc\Router\Route;
 use Tochka\JsonRpc\Router\RouteParam;
 use Tochka\JsonRpc\Router\RouteParser;
 use Tochka\JsonRpc\Router\RouteValidation;
-use Tochka\JsonRpc\Tests\Router\Examples\ParserValidationController;
+use Tochka\JsonRpc\Support\JsonRpcParser;
+use Tochka\JsonRpc\Support\JsonRpcRequest;
 use Tochka\JsonRpc\Tests\Router\Examples\ParamsTestController;
+use Tochka\JsonRpc\Tests\Router\Examples\ParserValidationController;
 use Tochka\JsonRpc\Tests\TestParams\CollectionItem;
 
 class RouterParserValidationTest extends TestCase
@@ -31,15 +39,60 @@ class RouterParserValidationTest extends TestCase
     /**
      * @throws \Exception
      */
+    protected function makeCachedCollectionRoute(): Route
+    {
+        return unserialize(serialize($this->makeRoute(ParamsTestController::class, 'collection')));
+    }
+
+    /**
+     * @throws \Exception
+     */
     public function testCollectionRules(): void
     {
-        $route = unserialize(serialize($this->makeRoute(ParamsTestController::class, 'collection')));
+        $route = $this->makeCachedCollectionRoute();
         $this->assertSame([
             'items.*.name' => 'required|string',
             'optional.*.name' => 'required|string',
         ], $route->getValidation()->rules);
         $items = $route->getParams()['request']->params['items'];
         $this->assertSame(CollectionItem::class, $items->itemParam->className);
+    }
+
+    public static function providerCollectionValidation(): array
+    {
+        return [
+            'valid name' => ['A', null],
+            'invalid name' => [42, 'items.first.name'],
+        ];
+    }
+
+    /**
+     * @throws \Exception
+     */
+    #[DataProvider('providerCollectionValidation')]
+    public function testCollectionValidation(string|int $name, string|null $expectedError): void
+    {
+        $content = json_encode([
+            'jsonrpc' => '2.0',
+            'method' => 'collection',
+            'params' => ['items' => ['first' => ['name' => $name]]],
+        ], JSON_THROW_ON_ERROR);
+        $request = (new JsonRpcParser())->parse($content)[0];
+        $request->setRoute($this->makeCachedCollectionRoute());
+        $middleware = new RequestParamsValidation();
+        $previous = Validator::getFacadeRoot();
+        Validator::swap(new Factory(new Translator(new ArrayLoader(), 'en')));
+
+        try {
+            $result = $middleware->handle($request, static fn(JsonRpcRequest $request): JsonRpcRequest => $request);
+            $this->assertNull($expectedError);
+            $this->assertSame($request, $result);
+        } catch (InvalidParametersException $exception) {
+            $this->assertNotNull($expectedError);
+            $this->assertSame($expectedError, $exception->getData()[0]['code']);
+        } finally {
+            Validator::swap($previous);
+        }
     }
 
     public static function providerValidationParser(): array

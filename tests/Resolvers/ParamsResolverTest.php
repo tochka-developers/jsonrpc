@@ -8,8 +8,11 @@ use PHPUnit\Framework\TestCase;
 use ReflectionMethod;
 use Tochka\JsonRpc\Exceptions\JsonRpcInvalidParametersException;
 use Tochka\JsonRpc\Resolvers\ParamsResolver;
+use Tochka\JsonRpc\Router\PropType;
 use Tochka\JsonRpc\Router\Route;
+use Tochka\JsonRpc\Router\RouteParam;
 use Tochka\JsonRpc\Router\RouteParser;
+use Tochka\JsonRpc\Support\JsonRpcParser;
 use Tochka\JsonRpc\Support\JsonRpcRequest;
 use Tochka\JsonRpc\Tests\Router\Examples\ParamsTestController;
 use Tochka\JsonRpc\Tests\TestParams\CollectionItem;
@@ -21,6 +24,22 @@ use Tochka\JsonRpc\Tests\TestParams\TestEnumString;
 #[CoversClass(ParamsResolver::class)]
 class ParamsResolverTest extends TestCase
 {
+    /**
+     * Verify routes cached before ArrayOf still resolve primitive parameters.
+     */
+    public function testLegacyRouteCache(): void
+    {
+        $route = new Route('test', ParamsTestController::class, 'collection');
+        $param = new RouteParam('name', PropType::Primitive, ['string'], false);
+        unset($param->itemParam);
+        $route->addParam($param);
+        $cached = unserialize(serialize($route));
+        $request = $this->makeRequest(['name' => 'value']);
+
+        $result = (new ParamsResolver($request))->resolve($cached->getParams(), $request->params);
+        $this->assertSame(['name' => 'value'], $result);
+    }
+
     /**
      * Verify JSON objects become typed items, including nested lists and custom mappings.
      */
@@ -46,6 +65,47 @@ class ParamsResolverTest extends TestCase
         $this->assertInstanceOf(CollectionItem::class, $request->optional[0]);
         $this->assertSame($params->labels, $request->labels);
         $this->assertSame($params->raw, $request->raw);
+    }
+
+    /**
+     * Verify named JSON entries retain their keys at each level.
+     */
+    public function testAssociativeCollection(): void
+    {
+        $request = (new JsonRpcParser())->parse(<<<'JSON'
+            {
+                "jsonrpc": "2.0",
+                "id": 1,
+                "method": "collection",
+                "params": {
+                    "items": {
+                        "first": {"name": "A", "children": {"child": {"bool": true}}},
+                        "second": {"name": "B"}
+                    },
+                    "mapped": {"custom": {"name": "C"}},
+                    "optional": {}
+                }
+            }
+            JSON)[0];
+
+        $data = $this->resolve('collection', $request)['request'];
+
+        $this->assertSame(['first', 'second'], array_keys($data->items));
+        $this->assertContainsOnlyInstancesOf(CollectionItem::class, $data->items);
+        $this->assertSame('B', $data->items['second']->name);
+        $this->assertInstanceOf(RequestChildObject::class, $data->items['first']->children['child']);
+        $this->assertTrue($data->items['first']->children['child']->bool);
+        $this->assertSame($request->params->mapped->custom, $data->mapped['custom']->input);
+        $this->assertSame([], $data->optional);
+    }
+
+    /**
+     * Verify an array without ArrayOf still rejects a JSON object.
+     */
+    public function testPlainArrayRejectsObject(): void
+    {
+        $this->expectException(JsonRpcInvalidParametersException::class);
+        $this->resolve('collection', $this->makeRequest(['items' => [], 'raw' => (object)[]]));
     }
 
     /**
@@ -83,9 +143,21 @@ class ParamsResolverTest extends TestCase
         return [
             'container' => [false, 'items'],
             'scalar' => [[false], 'items.0'],
+            'named scalar' => [(object)['first' => false], 'items.first'],
+            'named missing field' => [(object)['second' => (object)[]], 'items.second.name'],
             'null' => [[null], 'items.0'],
             'required' => [[(object)['name' => 'first'], (object)[]], 'items.1.name'],
-            'nested' => [
+            'nested mapper' => [
+                (object)['first' => (object)['name' => 'a', 'location' => (object)['city' => false]]],
+                'items.first.location.city',
+            ],
+            'key with dot' => [(object)['a.b' => (object)[]], 'items.a\\.b.name'],
+            'key with backslash' => [(object)['a\\b' => false], 'items.a\\\\b'],
+            'nested object' => [
+                [(object)['name' => 'a', 'details' => (object)['bool' => 1]]],
+                'items.0.details.bool',
+            ],
+            'nested array' => [
                 [(object)['name' => 'a', 'children' => [(object)['bool' => 1]]]],
                 'items.0.children.0.bool',
             ],

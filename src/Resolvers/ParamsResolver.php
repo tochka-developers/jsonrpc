@@ -19,6 +19,7 @@ use Tochka\JsonRpc\Traits\WithDataMap;
 class ParamsResolver
 {
     protected JsonRpcRequest $request;
+    private int $collectionDepth = 0;
     
     public function __construct(JsonRpcRequest $request)
     {
@@ -146,10 +147,20 @@ class ParamsResolver
             return $rawValue;
         }
         
+        $itemParam = $param->itemParam ?? null;
+        if ($itemParam !== null && $rawValue instanceof \stdClass) {
+            $rawValue = (array)$rawValue;
+        }
+        
         self::typePassOrThrow($param, $rawValue);
         
-        if (isset($param->itemParam)) {
-            return $this->resolveItems($param->name, $param->itemParam, $rawValue);
+        if ($itemParam !== null) {
+            $this->collectionDepth++;
+            try {
+                return $this->resolveItems($param->name, $itemParam, $rawValue);
+            } finally {
+                $this->collectionDepth--;
+            }
         }
         
         return $rawValue;
@@ -167,11 +178,7 @@ class ParamsResolver
             try {
                 $result[$key] = $this->resolveObject($item, $value);
             } catch (JsonRpcInvalidParametersException $exception) {
-                foreach ($exception->getErrors() as $error) {
-                    $suffix = $error->fieldName === '*' ? '' : '.' . $error->fieldName;
-                    $error->fieldName = $name . '.' . $key . $suffix;
-                }
-                throw new JsonRpcInvalidParametersException($exception->getErrors());
+                throw $this->prefixParameterErrors($exception, $name, $key);
             }
         }
         
@@ -200,13 +207,42 @@ class ParamsResolver
         $class = $param->className;
         $uses = class_uses_recursive($class);
         
-        if (\in_array(WithDataMap::class, $uses)) {
-            /** @var WithDataMap $class */
-            return $class::dataMap($param, $rawValue);
+        try {
+            if (\in_array(WithDataMap::class, $uses)) {
+                /** @var WithDataMap $class */
+                return $class::dataMap($param, $rawValue);
+            }
+            
+            $innerParams = $this->resolve($param->params, $rawValue);
+            return self::createObjectFromPreparedProps($param, $innerParams);
+        } catch (JsonRpcInvalidParametersException $exception) {
+            if (!$this->collectionDepth || $param->name === '*') {
+                throw $exception;
+            }
+
+            throw $this->prefixParameterErrors($exception, $param->name);
         }
-        
-        $innerParams = $this->resolve($param->params, $rawValue);
-        return self::createObjectFromPreparedProps($param, $innerParams);
+    }
+
+    /**
+     * @param int|string|null $key Ключ элемента массива или null для свойства объекта
+     */
+    protected function prefixParameterErrors(
+        JsonRpcInvalidParametersException $exception,
+        string $name,
+        int|string|null $key = null,
+    ): JsonRpcInvalidParametersException {
+        if ($key !== null) {
+            $name .= '.' . addcslashes((string)$key, '\\.');
+        }
+
+        $errors = $exception->getErrors();
+        foreach ($errors as $error) {
+            $suffix = $key !== null && $error->fieldName === '*' ? '' : '.' . $error->fieldName;
+            $error->fieldName = $name . $suffix;
+        }
+
+        return new JsonRpcInvalidParametersException($errors);
     }
     
     /**
