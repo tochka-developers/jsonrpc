@@ -10,4 +10,5 @@ enum PropType: string
     case Object = 'Object';
     case RequestObject = 'RequestObject';
     case Mixed = 'Mixed';
+    case ArrayOf = 'ArrayOf';
 }

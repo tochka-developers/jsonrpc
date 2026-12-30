@@ -12,10 +12,12 @@ use Tochka\JsonRpc\Router\PropType;
 use Tochka\JsonRpc\Router\Route;
 use Tochka\JsonRpc\Router\RouteParam;
 use Tochka\JsonRpc\Router\RouteParser;
+use Tochka\JsonRpc\Tests\Router\Examples\ParamsTestController;
 use Tochka\JsonRpc\Tests\Router\Examples\ParserTestController;
 use Tochka\JsonRpc\Tests\TestParams\ApiParamsObject;
 use Tochka\JsonRpc\Tests\TestParams\NestedObject;
 use Tochka\JsonRpc\Tests\TestParams\ObjectWithValidation;
+use Tochka\JsonRpc\Tests\TestParams\RecursiveGroup;
 use Tochka\JsonRpc\Tests\TestParams\TestEnumInt;
 use Tochka\JsonRpc\Tests\TestParams\TestEnumString;
 
@@ -281,5 +283,39 @@ class RouterParserTest extends TestCase
     {
         $this->expectException(JsonPrcRouterException::class);
         $this->makeRoute(ParserTestController::class, $method);
+    }
+
+    /**
+     * Verify array item validation rules use wildcard paths.
+     */
+    public function testArrayOfValidation(): void
+    {
+        $route = $this->makeRoute(ParamsTestController::class, 'validated');
+        $items = $route->getParams()['items'];
+        $this->assertSame(PropType::ArrayOf, $items->propType);
+        $this->assertSame(ObjectWithValidation::class, $items->className);
+        $this->assertSame(['required', 'integer'], $route->getValidation()->rules['items.*.int']);
+        $this->assertSame('string', $route->getValidation()->rules['items.*.rewrite']);
+    }
+
+    /**
+     * Reject invalid array declarations at route registration.
+     */
+    #[DataProvider('providerArrayOfErrors')]
+    public function testInvalidArrayOf(string $method, string $message): void
+    {
+        $this->expectException(JsonPrcRouterException::class);
+        $this->expectExceptionMessage($message);
+        $this->makeRoute(ParamsTestController::class, $method);
+    }
+
+    public static function providerArrayOfErrors(): array
+    {
+        return [
+            'non-array type' => ['invalidType', 'ArrayOf requires an array type'],
+            'missing class' => ['invalidClass', 'ArrayOf item must be a valid existing class'],
+            'abstract class' => ['abstractItem', 'ArrayOf item class must be instantiable'],
+            'recursive class' => ['recursive', 'Recursive ArrayOf declarations are not supported for ' . RecursiveGroup::class],
+        ];
     }
 }
