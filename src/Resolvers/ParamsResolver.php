@@ -48,6 +48,7 @@ class ParamsResolver
                     PropType::RequestObject => $value = $this->resolveRequestObject($parameter, $rawData),
                     PropType::Mixed => $value = $this->resolveMixed($parameter, $rawValue),
                     
+                    PropType::ArrayOf => $value = $this->resolveArrayOf($parameter, $rawValue),
                     PropType::Object => $value = $this->resolveObject($parameter, $rawValue),
                     PropType::Enum => $value = $this->resolveEnum($parameter, $rawValue),
                     PropType::Primitive => $value = $this->resolvePrimitive($parameter, $rawValue),
@@ -148,6 +149,47 @@ class ParamsResolver
         return $rawValue;
     }
     
+    /**
+     * @throws JsonRpcException
+     * @throws JsonRpcInvalidParametersException
+     * @throws JsonRpcInvalidParameterTypeException
+     * @throws JsonRpcInvalidParameterException
+     * @throws \ReflectionException
+     */
+    protected function resolveArrayOf(RouteParam $param, mixed $rawValue): array|VoidValue|null
+    {
+        $items = $this->resolvePrimitive($param, $rawValue);
+        if (!is_array($items)) {
+            return $items;
+        }
+
+        $result = [];
+        foreach ($items as $index => $value) {
+            $path = $param->name . '.' . $index;
+            $item = new RouteParam(
+                name:         $path,
+                propType:     PropType::Object,
+                allowedTypes: ['object'],
+                isNullable:   false,
+                className:    $param->className,
+                params:       $param->params,
+            );
+
+            try {
+                $result[$index] = $this->resolveObject($item, $value);
+            } catch (JsonRpcInvalidParametersException $e) {
+                foreach ($e->getErrors() as $error) {
+                    if ($error->fieldName !== $path) {
+                        $error->fieldName = $path . '.' . $error->fieldName;
+                    }
+                }
+                throw new JsonRpcInvalidParametersException($e->getErrors());
+            }
+        }
+
+        return $result;
+    }
+
     /**
      * @throws JsonRpcException
      * @throws JsonRpcInvalidParametersException

@@ -311,6 +311,42 @@ class AllParamsRequestObject {
 }
 ```
 
+###  Тип параметра ArrayOf
+Если в метод передаётся массив объектов, то с помощью атрибута ArrayOf можно указать класс элементов массива.
+Для каждого элемента сервер создаст экземпляр указанного класса. Без атрибута элементы массива передаются без изменений.
+```php
+/**
+* В этом примере $items будет массивом объектов Item
+*
+*/
+public function test1(#[ArrayOf(Item::class)] array $items)
+{
+    //....
+}
+
+class Item {
+    public int $id;
+    public string $name;
+}
+```
+
+Атрибут ArrayOf также можно указать у публичного свойства объекта.
+```php
+/**
+* В этом примере $a->items будет массивом объектов Item
+*
+*/
+public function test1(#[ApiParams] AllParamsRequestObject $a)
+{
+    //....
+}
+
+class AllParamsRequestObject {
+    #[ArrayOf(Item::class)]
+    public array $items;
+}
+```
+
 ### Дополнительные возможности для RequestObject и Object
 #### WithValidation
 Объекту можно добавить трейт WithValidation, если переопределить методы то можно настроить валидациия для 

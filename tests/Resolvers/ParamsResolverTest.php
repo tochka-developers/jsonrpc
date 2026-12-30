@@ -14,6 +14,7 @@ use Tochka\JsonRpc\Support\JsonRpcRequest;
 use Tochka\JsonRpc\Tests\Router\Examples\ParamsTestController;
 use Tochka\JsonRpc\Tests\TestParams\MappedRequestObject;
 use Tochka\JsonRpc\Tests\TestParams\RequestChildObject;
+use Tochka\JsonRpc\Tests\TestParams\RequestGroup;
 use Tochka\JsonRpc\Tests\TestParams\RequestObject;
 
 #[CoversClass(ParamsResolver::class)]
@@ -167,5 +168,70 @@ class ParamsResolverTest extends TestCase
         $parser->fillRoute(new ReflectionMethod(ParamsTestController::class, $method));
 
         return (new ParamsResolver($request))->resolve($route->getParams(), $request->params);
+    }
+
+    /**
+     * Verify DTO properties and method arguments recursively convert array items.
+     */
+    public function testArrayOf(): void
+    {
+        $item = (object)['bool' => true];
+        $group = (object)['items' => [$item, (object)[]]];
+        $result = $this->resolve('group', $this->makeRequest($group));
+        $this->assertContainsOnlyInstancesOf(RequestChildObject::class, $result['group']->items);
+        $this->assertTrue($result['group']->items[0]->bool);
+        $this->assertNull($result['group']->items[1]->bool);
+
+        $result = $this->resolve('groups', $this->makeRequest(['groups' => [$group], 'raw' => [$item]]));
+        $this->assertInstanceOf(RequestGroup::class, $result['groups'][0]);
+        $this->assertInstanceOf(RequestChildObject::class, $result['groups'][0]->items[0]);
+        $this->assertSame([$item], $result['raw']);
+    }
+
+    /**
+     * Verify each item is passed to the custom mapper.
+     */
+    public function testArrayOfMappedObjects(): void
+    {
+        $item = (object)['value' => true];
+        $result = $this->resolve('mapped', $this->makeRequest(['items' => [$item]]));
+        $this->assertInstanceOf(MappedRequestObject::class, $result['items'][0]);
+        $this->assertSame($item, $result['items'][0]->input);
+    }
+
+    /**
+     * Verify omitted, null and empty arrays remain distinct.
+     */
+    public function testArrayOfDefaults(): void
+    {
+        foreach ([[], ['groups' => null], ['groups' => []]] as $params) {
+            $this->assertSame($params, $this->resolve('groups', $this->makeRequest($params)));
+        }
+    }
+
+    /**
+     * Verify invalid items report their position.
+     */
+    #[DataProvider('providerInvalidArrays')]
+    public function testInvalidArrayOf(array $params, string $field): void
+    {
+        try {
+            $this->resolve('group', $this->makeRequest($params));
+            $this->fail('Expected invalid parameters.');
+        } catch (JsonRpcInvalidParametersException $exception) {
+            $this->assertSame($field, $exception->getErrors()[0]->fieldName);
+        }
+    }
+
+    public static function providerInvalidArrays(): array
+    {
+        return [
+            [[], 'items'],
+            [['items' => null], 'items'],
+            [['items' => (object)[]], 'items'],
+            [['items' => [null]], 'items.0'],
+            [['items' => [(object)[], false]], 'items.1'],
+            [['items' => [(object)['bool' => 'yes']]], 'items.0.bool'],
+        ];
     }
 }

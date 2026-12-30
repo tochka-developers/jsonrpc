@@ -5,6 +5,7 @@ namespace Tochka\JsonRpc\Router;
 use Tochka\JsonRpc\Attributes\ApiDI;
 use Tochka\JsonRpc\Attributes\ApiParams;
 use Tochka\JsonRpc\Attributes\ApiValidation;
+use Tochka\JsonRpc\Attributes\ArrayOf;
 use Tochka\JsonRpc\Exceptions\JsonPrcRouterException;
 use Tochka\JsonRpc\Traits\WithValidation;
 
@@ -13,6 +14,8 @@ class RouteParser
     protected Route $route;
     protected RouteValidation $validation;
     protected array $path = [];
+    /** @var array<class-string, true> */
+    protected array $arrayItemClasses = [];
     
     public function __construct(Route $route)
     {
@@ -72,6 +75,17 @@ class RouteParser
             }
             
             $this->addValidationFromAttribute($prop->getName(), $apiValidation);
+
+            $arrayOf = $prop->getAttributes(ArrayOf::class)[0] ?? null;
+            if ($arrayOf !== null) {
+                $result[$prop->getName()] = $this->paramTypeArrayOf(
+                    $prop->getName(),
+                    $types,
+                    $arrayOf,
+                    $prop->hasDefaultValue(),
+                );
+                continue;
+            }
             
             // тип не определён считаем его mixed и даём пихать что угодно
             if (!$types) {
@@ -125,6 +139,17 @@ class RouteParser
             
             $apiValidation = $param->getAttributes(ApiValidation::class)[0] ?? null;
             $this->addValidationFromAttribute($param->getName(), $apiValidation);
+
+            $arrayOfAttr = $param->getAttributes(ArrayOf::class);
+            if ($arrayOfAttr) {
+                $this->route->addParam($this->paramTypeArrayOf(
+                    $param->getName(),
+                    $types,
+                    $arrayOfAttr[0],
+                    $param->isOptional()
+                ));
+                continue;
+            }
             
             // тип не определён считаем его mixed и даём пихать что угодно
             if (!$types) {
@@ -225,7 +250,7 @@ class RouteParser
     }
     
     /**
-     * @throws \Tochka\JsonRpc\Exceptions\JsonPrcRouterException
+     * @throws JsonPrcRouterException
      * @throws \ReflectionException
      */
     protected function paramTypeApiParams(string $name, \ReflectionType $type, bool $isOptional = false): RouteParam
@@ -266,6 +291,55 @@ class RouteParser
         );
     }
     
+    /**
+     * @throws JsonPrcRouterException
+     * @throws \ReflectionException
+     */
+    protected function paramTypeArrayOf(
+        string $name,
+        ?\ReflectionType $type,
+        \ReflectionAttribute $attribute,
+        bool $isOptional = false
+    ): RouteParam {
+        if (!$type instanceof \ReflectionNamedType || $type->getName() !== 'array') {
+            throw new JsonPrcRouterException('ArrayOf requires an array type');
+        }
+
+        $class = $attribute->newInstance()->item;
+        if (!class_exists($class)) {
+            throw new JsonPrcRouterException('ArrayOf item must be a valid existing class');
+        }
+
+        $reflectionClass = new \ReflectionClass($class);
+        if (!$reflectionClass->isInstantiable()) {
+            throw new JsonPrcRouterException('ArrayOf item class must be instantiable');
+        }
+
+        $class = $reflectionClass->getName();
+        if (isset($this->arrayItemClasses[$class])) {
+            throw new JsonPrcRouterException('Recursive ArrayOf declarations are not supported for ' . $class);
+        }
+
+        $this->arrayItemClasses[$class] = true;
+        $this->pathAdd($name . '.*');
+        try {
+            $params = $this->parseClassProperties($reflectionClass);
+        } finally {
+            $this->pathRm();
+            unset($this->arrayItemClasses[$class]);
+        }
+
+        return new RouteParam(
+            name:         $name,
+            propType:     PropType::ArrayOf,
+            allowedTypes: ['array'],
+            isNullable:   $type->allowsNull(),
+            className:    $class,
+            isOptional:   $isOptional,
+            params:       $params,
+        );
+    }
+
     protected function paramTypeMixed(
         string $name,
         bool $isOptional = false,
